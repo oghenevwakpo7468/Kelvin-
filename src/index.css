@@ -1,0 +1,30 @@
+@import "tailwindcss";
+
+@theme {
+  --color-glass: rgba(255, 255, 255, 0.05);
+  --color-glass-border: rgba(255, 255, 255, 0.1);
+  --color-glass-input: rgba(255, 255, 255, 0.07);
+}
+
+@layer base {
+  body {
+    @apply bg-slate-950 text-white min-h-screen antialiased;
+    background: radial-gradient(circle at 10% 20%, rgba(99, 102, 241, 0.15) 0%, transparent 40%), 
+                radial-gradient(circle at 90% 80%, rgba(236, 72, 153, 0.15) 0%, transparent 40%), 
+                radial-gradient(circle at 50% 50%, rgba(79, 70, 229, 0.1) 0%, transparent 60%),
+                #0f172a;
+    background-attachment: fixed;
+  }
+}
+
+.glass-card {
+  @apply backdrop-blur-xl bg-white/5 border border-white/10 shadow-2xl;
+}
+
+.glass-input {
+  @apply bg-white/5 border border-white/10 text-white focus:ring-2 focus:ring-indigo-500/50 transition-all placeholder:text-white/30;
+}
+
+.gradient-btn {
+  @apply bg-gradient-to-br from-indigo-500 to-purple-600 hover:from-indigo-400 hover:to-purple-500 transition-all shadow-lg shadow-indigo-500/20 active:scale-[0.98];
+}

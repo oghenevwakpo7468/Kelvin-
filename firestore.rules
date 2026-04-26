@@ -1,0 +1,76 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Helper Primitives
+    function isSignedIn() { return request.auth != null; }
+    function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
+    function isValidId(id) { return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+
+    // Validation Helpers
+    function isValidUser(data) {
+      return data.keys().hasAll(['userId', 'email', 'balance', 'currency', 'createdAt'])
+        && data.userId == request.auth.uid
+        && data.email is string && data.email.size() <= 256
+        && data.balance is number
+        && data.currency is string && data.currency.size() == 3;
+    }
+
+    function isValidTransaction(data, userId) {
+      return data.keys().hasAll(['transactionId', 'userId', 'amount', 'type', 'category', 'description', 'timestamp'])
+        && data.keys().size() == 7
+        && data.userId == userId
+        && data.amount is number && data.amount > 0
+        && data.type in ['income', 'expense']
+        && data.category is string && data.category.size() <= 50
+        && data.description is string && data.description.size() <= 200
+        && data.timestamp == request.time;
+    }
+
+    // 1. Users Collection
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidUser(incoming()) && incoming().createdAt == request.time;
+      allow update: if isOwner(userId) 
+        && (
+          // 1. Action: Spend/Transfer (Requires balance, limit, and time validation)
+          (
+            incoming().diff(existing()).affectedKeys().hasAll(['balance', 'todaySpent', 'lastTransactionAt'])
+            && incoming().balance == existing().balance - (existing().todaySpent - incoming().todaySpent) // Inverted logic check for atomic sync
+            && incoming().balance >= 0
+            && incoming().todaySpent <= (existing().dailyLimit || 5000)
+            && incoming().lastTransactionAt == request.time
+          )
+          ||
+          // 2. Action: Profile/Security Update
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phoneNumber', 'bankName', 'accountNumber', 'transactionPin'])
+            && (!incoming().keys().contains('transactionPin') || (incoming().transactionPin is string && incoming().transactionPin.size() == 4))
+          )
+        )
+      || (
+        // 3. Action: Receive/Deposit (Only balance can increase)
+        isSignedIn()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['balance'])
+        && incoming().balance > existing().balance
+      );
+    }
+
+    // 2. Transactions Subcollection
+    match /users/{userId}/transactions/{transactionId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId);
+      allow create: if isOwner(userId) 
+        && isValidId(transactionId)
+        && isValidTransaction(incoming(), userId);
+      // LOCKDOWN: Transaction history is FOREVER. No updates or deletes.
+      allow update, delete: if false;
+    }
+  }
+}
